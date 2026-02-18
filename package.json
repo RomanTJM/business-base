@@ -1,0 +1,25 @@
+{
+  "name": "repair-service",
+  "version": "1.0.0",
+  "description": "Веб-сервис «Заявки в ремонтную службу»",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "migrate": "npx knex migrate:latest",
+    "seed": "npx knex seed:run",
+    "test": "jest --forceExit --detectOpenHandles"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "express": "^4.21.0",
+    "express-session": "^1.18.1",
+    "knex": "^3.1.0"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "supertest": "^7.0.0"
+  },
+  "jest": {
+    "testEnvironment": "node"
+  }
+}

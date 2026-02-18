@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ремонтная служба — Новая заявка</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-brand">🔧 Ремонтная служба</div>
+    <div class="nav-links">
+      <a href="/create.html" class="active">Создать заявку</a>
+      <a href="/dispatcher.html">Панель диспетчера</a>
+      <span id="userName" class="nav-user"></span>
+      <button onclick="logout()" class="btn btn-sm btn-outline">Выйти</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div class="form-card">
+      <h2>Новая заявка</h2>
+      <form id="createForm">
+        <div class="form-group">
+          <label for="clientName">Имя клиента *</label>
+          <input type="text" id="clientName" required placeholder="Фамилия Имя Отчество">
+        </div>
+        <div class="form-group">
+          <label for="phone">Телефон *</label>
+          <input type="tel" id="phone" required placeholder="+7 (999) 123-45-67">
+        </div>
+        <div class="form-group">
+          <label for="address">Адрес *</label>
+          <input type="text" id="address" required placeholder="ул. Примерная, д. 1, кв. 1">
+        </div>
+        <div class="form-group">
+          <label for="problemText">Описание проблемы *</label>
+          <textarea id="problemText" rows="4" required placeholder="Опишите проблему подробно..."></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Создать заявку</button>
+      </form>
+    </div>
+  </main>
+
+  <script src="/js/toast.js"></script>
+  <script>
+    async function checkAuth() {
+      try {
+        const res = await fetch('/api/auth/me');
+        if (!res.ok) throw new Error();
+        const user = await res.json();
+        if (user.role !== 'dispatcher') {
+          window.location.href = '/master.html';
+          return;
+        }
+        document.getElementById('userName').textContent = user.name;
+      } catch {
+        window.location.href = '/';
+      }
+    }
+
+    async function logout() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/';
+    }
+
+    document.getElementById('createForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const data = {
+        clientName: document.getElementById('clientName').value.trim(),
+        phone: document.getElementById('phone').value.trim(),
+        address: document.getElementById('address').value.trim(),
+        problemText: document.getElementById('problemText').value.trim()
+      };
+
+      if (!data.clientName || !data.phone || !data.address || !data.problemText) {
+        showToast('Пожалуйста, заполните все обязательные поля', 'warning');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/requests', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+
+        if (!res.ok) {
+          const err = await res.json();
+          showToast(err.error || 'Ошибка создания заявки', 'error');
+          return;
+        }
+
+        showToast('Заявка успешно создана!', 'success');
+        document.getElementById('createForm').reset();
+
+        setTimeout(() => {
+          window.location.href = '/dispatcher.html';
+        }, 1500);
+      } catch (err) {
+        showToast('Ошибка сети. Попробуйте ещё раз', 'error');
+      }
+    });
+
+    checkAuth();
+  </script>
+</body>
+</html>

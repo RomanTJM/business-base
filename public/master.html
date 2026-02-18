@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ремонтная служба — Мастер</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-brand">🔧 Ремонтная служба</div>
+    <div class="nav-links">
+      <a href="/master.html" class="active">Мои заявки</a>
+      <span id="userName" class="nav-user"></span>
+      <button onclick="logout()" class="btn btn-sm btn-outline">Выйти</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <h2>Мои заявки</h2>
+
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Клиент</th>
+            <th>Телефон</th>
+            <th>Адрес</th>
+            <th>Проблема</th>
+            <th>Статус</th>
+            <th>Создана</th>
+            <th>Действия</th>
+          </tr>
+        </thead>
+        <tbody id="requestsBody"></tbody>
+      </table>
+    </div>
+    <p id="emptyMessage" style="display:none" class="empty-message">Назначенных заявок нет</p>
+  </main>
+
+  <script src="/js/toast.js"></script>
+  <script>
+    async function checkAuth() {
+      try {
+        var res = await fetch('/api/auth/me');
+        if (!res.ok) throw new Error();
+        var user = await res.json();
+        if (user.role !== 'master') {
+          window.location.href = '/dispatcher.html';
+          return;
+        }
+        document.getElementById('userName').textContent = user.name;
+      } catch (e) {
+        window.location.href = '/';
+      }
+    }
+
+    async function logout() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/';
+    }
+
+    function formatDate(str) {
+      if (!str) return '—';
+      var parts = str.split('-');
+      if (parts.length === 3) return parts[2] + '.' + parts[1] + '.' + parts[0];
+      return str;
+    }
+
+    function statusLabel(status) {
+      var labels = {
+        assigned: 'Назначена',
+        in_progress: 'В работе',
+        done: 'Выполнена',
+        canceled: 'Отменена'
+      };
+      return '<span class="badge badge-' + status + '">' + (labels[status] || status) + '</span>';
+    }
+
+    function escapeHtml(text) {
+      var div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    async function loadRequests() {
+      var res = await fetch('/api/requests');
+      if (!res.ok) {
+        showToast('Не удалось загрузить заявки', 'error');
+        return;
+      }
+      var requests = await res.json();
+
+      var tbody = document.getElementById('requestsBody');
+      var emptyMsg = document.getElementById('emptyMessage');
+
+      if (requests.length === 0) {
+        tbody.innerHTML = '';
+        emptyMsg.style.display = 'block';
+        return;
+      }
+
+      emptyMsg.style.display = 'none';
+
+      tbody.innerHTML = requests.map(function (r) {
+        var actions = '';
+        if (r.status === 'assigned') {
+          actions = '<button class="btn btn-sm btn-primary" onclick="takeRequest(' + r.id + ')">Взять в работу</button>';
+        } else if (r.status === 'in_progress') {
+          actions = '<button class="btn btn-sm btn-success" onclick="completeRequest(' + r.id + ')">Завершить</button>';
+        }
+        actions += ' <button class="btn-ghost" onclick="showEventsModal(' + r.id + ')">📋 История</button>';
+
+        return '<tr>' +
+          '<td>' + r.id + '</td>' +
+          '<td>' + escapeHtml(r.client_name) + '</td>' +
+          '<td>' + escapeHtml(r.phone) + '</td>' +
+          '<td>' + escapeHtml(r.address) + '</td>' +
+          '<td>' + escapeHtml(r.problem_text) + '</td>' +
+          '<td>' + statusLabel(r.status) + '</td>' +
+          '<td>' + formatDate(r.created_at) + '</td>' +
+          '<td class="actions-cell">' + actions + '</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    async function takeRequest(requestId) {
+      try {
+        var res = await fetch('/api/requests/' + requestId + '/take', { method: 'PATCH' });
+
+        if (!res.ok) {
+          var data = await res.json();
+          if (res.status === 409) {
+            showToast(data.error || 'Заявка уже взята в работу другим запросом', 'warning');
+          } else {
+            showToast(data.error || 'Не удалось взять заявку', 'error');
+          }
+          loadRequests();
+          return;
+        }
+
+        showToast('Заявка #' + requestId + ' взята в работу', 'success');
+        loadRequests();
+      } catch (err) {
+        showToast('Ошибка сети. Попробуйте ещё раз', 'error');
+      }
+    }
+
+    async function completeRequest(requestId) {
+      if (!confirm('Завершить заявку #' + requestId + '?')) return;
+
+      try {
+        var res = await fetch('/api/requests/' + requestId + '/complete', { method: 'PATCH' });
+
+        if (!res.ok) {
+          var data = await res.json();
+          showToast(data.error || 'Не удалось завершить заявку', 'error');
+          loadRequests();
+          return;
+        }
+
+        showToast('Заявка #' + requestId + ' завершена', 'success');
+        loadRequests();
+      } catch (err) {
+        showToast('Ошибка сети. Попробуйте ещё раз', 'error');
+      }
+    }
+
+    checkAuth().then(loadRequests);
+  </script>
+</body>
+</html>

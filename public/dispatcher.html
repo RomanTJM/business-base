@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ремонтная служба — Диспетчер</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-brand">🔧 Ремонтная служба</div>
+    <div class="nav-links">
+      <a href="/create.html">Создать заявку</a>
+      <a href="/dispatcher.html" class="active">Панель диспетчера</a>
+      <span id="userName" class="nav-user"></span>
+      <button onclick="logout()" class="btn btn-sm btn-outline">Выйти</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <h2>Панель диспетчера</h2>
+
+    <div class="filters">
+      <label>Фильтр по статусу:</label>
+      <select id="statusFilter" onchange="loadRequests()">
+        <option value="">Все</option>
+        <option value="new">Новые</option>
+        <option value="assigned">Назначенные</option>
+        <option value="in_progress">В работе</option>
+        <option value="done">Выполненные</option>
+        <option value="canceled">Отменённые</option>
+      </select>
+    </div>
+
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Клиент</th>
+            <th>Телефон</th>
+            <th>Адрес</th>
+            <th>Проблема</th>
+            <th>Статус</th>
+            <th>Мастер</th>
+            <th>Создана</th>
+            <th>Действия</th>
+          </tr>
+        </thead>
+        <tbody id="requestsBody"></tbody>
+      </table>
+    </div>
+    <p id="emptyMessage" style="display:none" class="empty-message">Заявок не найдено</p>
+  </main>
+
+  <script src="/js/toast.js"></script>
+  <script>
+    var masters = [];
+
+    async function checkAuth() {
+      try {
+        var res = await fetch('/api/auth/me');
+        if (!res.ok) throw new Error();
+        var user = await res.json();
+        if (user.role !== 'dispatcher') {
+          window.location.href = '/master.html';
+          return;
+        }
+        document.getElementById('userName').textContent = user.name;
+      } catch (e) {
+        window.location.href = '/';
+      }
+    }
+
+    async function logout() {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/';
+    }
+
+    function formatDate(str) {
+      if (!str) return '—';
+      var parts = str.split('-');
+      if (parts.length === 3) return parts[2] + '.' + parts[1] + '.' + parts[0];
+      return str;
+    }
+
+    function statusLabel(status) {
+      var labels = {
+        new: 'Новая',
+        assigned: 'Назначена',
+        in_progress: 'В работе',
+        done: 'Выполнена',
+        canceled: 'Отменена'
+      };
+      return '<span class="badge badge-' + status + '">' + (labels[status] || status) + '</span>';
+    }
+
+    function escapeHtml(text) {
+      var div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    async function loadMasters() {
+      var res = await fetch('/api/auth/masters');
+      masters = await res.json();
+    }
+
+    async function loadRequests() {
+      var status = document.getElementById('statusFilter').value;
+      var url = status ? '/api/requests?status=' + status : '/api/requests';
+      var res = await fetch(url);
+      if (!res.ok) {
+        showToast('Не удалось загрузить заявки', 'error');
+        return;
+      }
+      var requests = await res.json();
+
+      var tbody = document.getElementById('requestsBody');
+      var emptyMsg = document.getElementById('emptyMessage');
+
+      if (requests.length === 0) {
+        tbody.innerHTML = '';
+        emptyMsg.style.display = 'block';
+        return;
+      }
+
+      emptyMsg.style.display = 'none';
+
+      tbody.innerHTML = requests.map(function (r) {
+        var actions = '';
+        if (r.status === 'new') {
+          var options = masters.map(function (m) {
+            return '<option value="' + m.id + '">' + escapeHtml(m.name) + '</option>';
+          }).join('');
+          actions =
+            '<select class="action-select" id="master-' + r.id + '">' +
+              '<option value="">Мастер...</option>' + options +
+            '</select> ' +
+            '<button class="btn btn-sm btn-primary" onclick="assignMaster(' + r.id + ')">Назначить</button> ' +
+            '<button class="btn btn-sm btn-danger" onclick="cancelRequest(' + r.id + ')">Отменить</button>';
+        } else if (r.status === 'assigned') {
+          actions = '<button class="btn btn-sm btn-danger" onclick="cancelRequest(' + r.id + ')">Отменить</button>';
+        }
+        actions += ' <button class="btn-ghost" onclick="showEventsModal(' + r.id + ')">📋 История</button>';
+
+        return '<tr>' +
+          '<td>' + r.id + '</td>' +
+          '<td>' + escapeHtml(r.client_name) + '</td>' +
+          '<td>' + escapeHtml(r.phone) + '</td>' +
+          '<td>' + escapeHtml(r.address) + '</td>' +
+          '<td>' + escapeHtml(r.problem_text) + '</td>' +
+          '<td>' + statusLabel(r.status) + '</td>' +
+          '<td>' + (r.master_name ? escapeHtml(r.master_name) : '—') + '</td>' +
+          '<td>' + formatDate(r.created_at) + '</td>' +
+          '<td class="actions-cell">' + actions + '</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    async function assignMaster(requestId) {
+      var select = document.getElementById('master-' + requestId);
+      var masterId = select.value;
+      if (!masterId) {
+        showToast('Выберите мастера из списка', 'warning');
+        return;
+      }
+
+      try {
+        var res = await fetch('/api/requests/' + requestId + '/assign', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ masterId: parseInt(masterId) })
+        });
+
+        if (!res.ok) {
+          var data = await res.json();
+          showToast(data.error || 'Ошибка назначения мастера', 'error');
+          loadRequests();
+          return;
+        }
+
+        showToast('Мастер назначен на заявку #' + requestId, 'success');
+        loadRequests();
+      } catch (err) {
+        showToast('Ошибка сети. Попробуйте ещё раз', 'error');
+      }
+    }
+
+    async function cancelRequest(requestId) {
+      if (!confirm('Отменить заявку #' + requestId + '?')) return;
+
+      try {
+        var res = await fetch('/api/requests/' + requestId + '/cancel', {
+          method: 'PATCH'
+        });
+
+        if (!res.ok) {
+          var data = await res.json();
+          showToast(data.error || 'Ошибка отмены заявки', 'error');
+          loadRequests();
+          return;
+        }
+
+        showToast('Заявка #' + requestId + ' отменена', 'success');
+        loadRequests();
+      } catch (err) {
+        showToast('Ошибка сети. Попробуйте ещё раз', 'error');
+      }
+    }
+
+    checkAuth().then(function () {
+      loadMasters();
+      loadRequests();
+    });
+  </script>
+</body>
+</html>
